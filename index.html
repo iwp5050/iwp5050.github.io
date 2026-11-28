@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan picker</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --surface: #ffffff;
+    --text: #1b2430;
+    --muted: #5b6675;
+    --border: #c9d0da;
+    --accent: #1f5fbf;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12161c;
+      --surface: #1b212a;
+      --text: #e8ecf1;
+      --muted: #9aa6b5;
+      --border: #3a4453;
+      --accent: #6aa3f5;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: 1rem;
+  }
+  main {
+    width: 100%;
+    max-width: 24rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 1.5rem;
+  }
+  h1 { font-size: 1.25rem; margin: 0 0 1.25rem; }
+  label { display: block; font-size: 0.9rem; color: var(--muted); margin-bottom: 0.4rem; }
+  label.gap { margin-top: 1rem; }
+  select {
+    width: 100%;
+    font: inherit;
+    padding: 0.6rem 0.7rem;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #result { margin: 1.25rem 0 0; font-size: 1rem; min-height: 1.5em; }
+  #time {
+    margin: 1.5rem 0 1rem;
+    font-size: 2.5rem;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+  .buttons { display: flex; gap: 0.5rem; }
+  button {
+    flex: 1;
+    font: inherit;
+    padding: 0.6rem;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+  }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  #splits { list-style: none; margin: 1rem 0 0; padding: 0; }
+  #splits li {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.4rem 0;
+    border-top: 1px solid var(--border);
+    font-variant-numeric: tabular-nums;
+  }
+  #splits .total { color: var(--muted); }
+  #splits .right { display: flex; align-items: center; gap: 0.6rem; }
+  #splits button.remove {
+    flex: none;
+    width: 1.75rem;
+    height: 1.75rem;
+    padding: 0;
+    line-height: 1;
+    font-size: 1.1rem;
+    color: var(--muted);
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Choose an option</h1>
+  <label for="lane">Lane</label>
+  <select id="lane">
+    <option value="" selected disabled>Select…</option>
+    <option value="1">1</option>
+    <option value="2">2</option>
+    <option value="3">3</option>
+    <option value="4">4</option>
+    <option value="5">5</option>
+    <option value="6">6</option>
+    <option value="7">7</option>
+    <option value="8">8</option>
+  </select>
+  <label for="choice" class="gap">Event</label>
+  <select id="choice">
+    <option value="" selected disabled>Select…</option>
+    <option value="200 MR">200 MR</option>
+    <option value="200 free">200 free</option>
+    <option value="200 im">200 im</option>
+    <option value="50 free">50 free</option>
+    <option value="100 fly">100 fly</option>
+    <option value="100 free">100 free</option>
+    <option value="500 free">500 free</option>
+    <option value="200 FR">200 FR</option>
+    <option value="100 back">100 back</option>
+    <option value="100 breast">100 breast</option>
+    <option value="400 FR">400 FR</option>
+  </select>
+  <p id="result" aria-live="polite">Nothing selected yet.</p>
+  <div id="time" role="timer" aria-label="Time passed">00:00.0</div>
+  <div class="buttons">
+    <button id="start" class="primary" type="button">Start</button>
+    <button id="split" type="button" disabled>Split</button>
+    <button id="reset" type="button">Reset</button>
+  </div>
+  <ol id="splits" aria-label="Splits"></ol>
+</main>
+<script>
+  const select = document.getElementById('choice');
+  const result = document.getElementById('result');
+  const laneSelect = document.getElementById('lane');
+  function showSelection() {
+    const parts = [];
+    if (laneSelect.value) parts.push('Lane: ' + laneSelect.value);
+    if (select.value) parts.push('Event: ' + select.value);
+    result.textContent = parts.length ? parts.join(' | ') : 'Nothing selected yet.';
+  }
+  select.addEventListener('change', showSelection);
+  laneSelect.addEventListener('change', showSelection);
+
+  const timeEl = document.getElementById('time');
+  const startBtn = document.getElementById('start');
+  const resetBtn = document.getElementById('reset');
+  const splitBtn = document.getElementById('split');
+  const splitsEl = document.getElementById('splits');
+  let splitTotals = []; // total elapsed ms at each split, oldest first
+  let elapsed = 0;      // ms accumulated before the current run
+  let startedAt = 0;    // timestamp when the current run began
+  let timer = null;
+
+  function format(ms) {
+    const mins = Math.floor(ms / 60000);
+    const secs = Math.floor((ms % 60000) / 1000);
+    const tenths = Math.floor((ms % 1000) / 100);
+    return String(mins).padStart(2, '0') + ':' + String(secs).padStart(2, '0') + '.' + tenths;
+  }
+  function render(ms) { timeEl.textContent = format(ms); }
+
+  function total() { return elapsed + Date.now() - startedAt; }
+  function tick() { render(total()); }
+
+  startBtn.addEventListener('click', () => {
+    if (timer === null) {
+      startedAt = Date.now();
+      timer = setInterval(tick, 100);
+      startBtn.textContent = 'Stop';
+      splitBtn.disabled = false;
+    } else {
+      clearInterval(timer);
+      timer = null;
+      elapsed += Date.now() - startedAt;
+      render(elapsed);
+      startBtn.textContent = 'Start';
+      splitBtn.disabled = true;
+    }
+  });
+
+  function renderSplits() {
+    splitsEl.innerHTML = '';
+    splitTotals.forEach((t, i) => {
+      const prev = i === 0 ? 0 : splitTotals[i - 1];
+      const li = document.createElement('li');
+      const diff = document.createElement('span');
+      diff.textContent = 'Split ' + (i + 1) + ': ' + format(t - prev);
+      const sum = document.createElement('span');
+      sum.className = 'total';
+      sum.textContent = format(t);
+      const x = document.createElement('button');
+      x.type = 'button';
+      x.className = 'remove';
+      x.textContent = '\u00D7';
+      x.setAttribute('aria-label', 'Remove split ' + (i + 1));
+      x.addEventListener('click', () => {
+        splitTotals.splice(i, 1);
+        renderSplits();
+      });
+      const right = document.createElement('span');
+      right.className = 'right';
+      right.append(sum, x);
+      li.append(diff, right);
+      splitsEl.prepend(li);
+    });
+  }
+
+  splitBtn.addEventListener('click', () => {
+    splitTotals.push(total());
+    renderSplits();
+  });
+
+  resetBtn.addEventListener('click', () => {
+    clearInterval(timer);
+    timer = null;
+    elapsed = 0;
+    render(0);
+    startBtn.textContent = 'Start';
+    splitBtn.disabled = true;
+    splitTotals = [];
+    renderSplits();
+  });
+</script>
+</body>
+</html>
