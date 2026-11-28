@@ -121,6 +121,21 @@
   .saved-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; }
   .saved-head h2 { margin: 0; }
   #repoMsg { margin: 0 0 0.5rem; font-size: 0.85rem; color: var(--muted); }
+  #connect { margin-top: 1.5rem; font-size: 0.9rem; }
+  #connect summary { cursor: pointer; color: var(--muted); }
+  #connect .help { color: var(--muted); font-size: 0.85rem; margin: 0.6rem 0; }
+  #connect input {
+    width: 100%;
+    font: inherit;
+    padding: 0.5rem 0.7rem;
+    margin-bottom: 0.6rem;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  #connect input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #tokenMsg { margin: 0.6rem 0 0; color: var(--muted); min-height: 1.2em; }
   #saved-section { margin-top: 1.5rem; }
   #saved-section h2 { font-size: 1rem; margin: 0 0 0.5rem; }
   #saved { list-style: none; margin: 0; padding: 0; }
@@ -191,6 +206,17 @@
     <p id="repoMsg" aria-live="polite"></p>
     <ul id="saved"></ul>
   </section>
+  <details id="connect">
+    <summary>Repo connection</summary>
+    <p class="help">To save splits straight into your GitHub repo, create a fine-grained personal access token limited to this one repo with Contents set to Read and write, then paste it here. It is kept only in this browser.</p>
+    <label for="token">GitHub token</label>
+    <input id="token" type="password" autocomplete="off" spellcheck="false">
+    <div class="buttons">
+      <button id="tokenSave" type="button">Save token</button>
+      <button id="tokenClear" type="button">Clear token</button>
+    </div>
+    <p id="tokenMsg" aria-live="polite"></p>
+  </details>
 </main>
 <script>
   const select = document.getElementById('choice');
@@ -312,7 +338,44 @@
     savedList.querySelectorAll('a').forEach(x => x.removeAttribute('aria-current'));
   });
 
-  saveBtn.addEventListener('click', () => {
+  const SAVE_FOLDER = '';   // repo folder for saved files; '' means the top level
+  const TOKEN_KEY = 'swimtimer_token';
+
+  function getToken() {
+    try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; }
+  }
+  function setToken(t) {
+    try {
+      if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY);
+    } catch (e) { /* storage unavailable */ }
+  }
+
+  // Commits the CSV to the repo. Tries base, base-2, base-3... if a name is already taken.
+  async function commitCsv(info, token, base, startN, text) {
+    const content = btoa(unescape(encodeURIComponent(text)));
+    for (let n = startN; n < startN + 10; n++) {
+      const candidate = n === 1 ? base : base + '-' + n;
+      const path = (SAVE_FOLDER ? SAVE_FOLDER + '/' : '') + candidate + '.csv';
+      const res = await fetch('https://api.github.com/repos/' + encodeURIComponent(info.owner) +
+        '/' + encodeURIComponent(info.name) + '/contents/' + path.split('/').map(encodeURIComponent).join('/'), {
+        method: 'PUT',
+        headers: {
+          'Authorization': 'Bearer ' + token,
+          'Accept': 'application/vnd.github+json',
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ message: 'Add ' + candidate + '.csv', content })
+      });
+      if (res.status === 201 || res.status === 200) return candidate;
+      if (res.status === 422) continue;   // file already exists, try the next name
+      if (res.status === 401) throw new Error('GitHub rejected the token');
+      if (res.status === 403 || res.status === 404) throw new Error('the token cannot write to this repo');
+      throw new Error('HTTP ' + res.status);
+    }
+    throw new Error('could not find a free file name');
+  }
+
+  saveBtn.addEventListener('click', async () => {
     if (!laneSelect.value || !select.value) {
       saveMsg.textContent = 'Select a lane and an event before saving.';
       return;
@@ -322,21 +385,17 @@
       return;
     }
     const d = new Date();
-    const date = d.getFullYear() +
-      String(d.getMonth() + 1).padStart(2, '0') +
-      String(d.getDate()).padStart(2, '0');
-    let name = date + '_' + clean(select.value) + '_' + laneSelect.value;
+    const dateIso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    const base = dateIso.replace(/-/g, '') + '_' + clean(select.value) + '_' + laneSelect.value;
     const taken = Array.from(savedList.querySelectorAll('a')).map(a => a.textContent);
-    if (taken.includes(name)) {
-      let n = 2;
-      while (taken.includes(name + '-' + n)) n++;
-      name = name + '-' + n;
-    }
+    let n = 1;
+    while (taken.includes(n === 1 ? base : base + '-' + n)) n++;
+    let name = n === 1 ? base : base + '-' + n;
 
     const rows = [
       'Event,' + select.value,
       'Lane,' + laneSelect.value,
-      'Date,' + d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'),
+      'Date,' + dateIso,
       '',
       'Split,Split time,Total time'
     ];
@@ -344,14 +403,36 @@
       const prev = i === 0 ? 0 : splitTotals[i - 1];
       rows.push((i + 1) + ',' + format(t - prev) + ',' + format(t));
     });
-    const blob = new Blob([rows.join('\n') + '\n'], { type: 'text/csv' });
+    const text = rows.join('\n') + '\n';
+
+    const token = getToken();
+    const info = repoInfo();
+    let message;
+    let inRepo = false;
+    if (token && info) {
+      saveBtn.disabled = true;
+      saveMsg.textContent = 'Saving to GitHub\u2026';
+      try {
+        name = await commitCsv(info, token, base, n, text);
+        inRepo = true;
+        message = 'Saved ' + name + '.csv to ' + info.owner + '/' + info.name +
+          '. It appears on the site in a minute or two.';
+      } catch (err) {
+        message = 'Could not save to GitHub: ' + err.message + '. Saved here only, use Download CSV to keep it.';
+      } finally {
+        saveBtn.disabled = false;
+      }
+    } else if (!info) {
+      message = 'Saved ' + name + ' here only. The repo was not detected, see Repo connection.';
+    } else {
+      message = 'Saved ' + name + ' here only. Add a GitHub token under Repo connection to save to the repo.';
+    }
 
     const record = {
       name,
-      meta: 'Event: ' + select.value + ' | Lane: ' + laneSelect.value + ' | Date: ' +
-        d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'),
+      meta: 'Event: ' + select.value + ' | Lane: ' + laneSelect.value + ' | Date: ' + dateIso,
       rows: splitTotals.map((t, i) => [i + 1, format(t - (i === 0 ? 0 : splitTotals[i - 1])), format(t)]),
-      url: URL.createObjectURL(blob)
+      url: URL.createObjectURL(new Blob([text], { type: 'text/csv' }))
     };
     const a = document.createElement('a');
     a.href = '#';
@@ -361,10 +442,43 @@
       showRecord(record, a);
     });
     const li = document.createElement('li');
+    li.className = 'session';
     li.append(a);
     savedList.append(li);
     savedSection.hidden = false;
-    saveMsg.textContent = 'Saved ' + name + '.';
+    saveMsg.textContent = message;
+  });
+
+  // ---- Repo connection (token) ----
+  const tokenInput = document.getElementById('token');
+  const tokenMsg = document.getElementById('tokenMsg');
+  if (getToken()) tokenMsg.textContent = 'A token is saved in this browser.';
+
+  document.getElementById('tokenSave').addEventListener('click', async () => {
+    const t = tokenInput.value.trim();
+    const info = repoInfo();
+    if (!t) { tokenMsg.textContent = 'Paste a token first.'; return; }
+    if (!info) { tokenMsg.textContent = 'The repo was not detected. Set it in the REPO line of the script.'; return; }
+    tokenMsg.textContent = 'Checking the token\u2026';
+    try {
+      const res = await fetch('https://api.github.com/repos/' + encodeURIComponent(info.owner) +
+        '/' + encodeURIComponent(info.name), { headers: { 'Authorization': 'Bearer ' + t } });
+      if (res.status === 401) throw new Error('GitHub rejected the token');
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      if (!data.permissions || !data.permissions.push) throw new Error('the token cannot write to ' + info.owner + '/' + info.name);
+      setToken(t);
+      tokenInput.value = '';
+      tokenMsg.textContent = 'Token works. Saves now go to ' + info.owner + '/' + info.name + '.';
+    } catch (err) {
+      tokenMsg.textContent = 'Token not saved: ' + err.message + '.';
+    }
+  });
+
+  document.getElementById('tokenClear').addEventListener('click', () => {
+    setToken('');
+    tokenInput.value = '';
+    tokenMsg.textContent = 'Token removed from this browser.';
   });
 
   // ---- Find saved .csv files in the GitHub repo ----
@@ -397,14 +511,22 @@
   async function openRepoFile(path, link) {
     const url = new URL(encodeURI(path), document.baseURI).href;
     try {
-      const res = await fetch(url);
+      let res = await fetch(url);
+      if (!res.ok) {
+        // A file committed moments ago may not be published on the site yet, so ask the API.
+        const info = repoInfo();
+        res = await fetch('https://api.github.com/repos/' + encodeURIComponent(info.owner) + '/' +
+          encodeURIComponent(info.name) + '/contents/' + path.split('/').map(encodeURIComponent).join('/'),
+          { headers: { 'Accept': 'application/vnd.github.raw' } });
+      }
       if (!res.ok) throw new Error('HTTP ' + res.status);
-      const parsed = parseCsv(await res.text());
+      const text = await res.text();
+      const parsed = parseCsv(text);
       showRecord({
         name: path.replace(/\.csv$/i, ''),
         meta: parsed.meta,
         rows: parsed.rows,
-        url
+        url: URL.createObjectURL(new Blob([text], { type: 'text/csv' }))
       }, link);
     } catch (err) {
       repoMsg.textContent = 'Could not open ' + path + ' (' + err.message + ').';
@@ -434,6 +556,10 @@
         .map(f => f.path)
         .sort()
         .reverse();
+      const repoNames = paths.map(x => x.replace(/\.csv$/i, ''));
+      savedList.querySelectorAll('li.session').forEach(li => {
+        if (repoNames.includes(li.textContent)) li.remove();
+      });
       paths.forEach(path => {
         const li = document.createElement('li');
         li.className = 'repo';
