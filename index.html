@@ -46,8 +46,11 @@
   h1 { font-size: 1.25rem; margin: 0 0 0.6rem; }
   label { display: block; font-size: 0.9rem; color: var(--muted); margin-bottom: 0.2rem; }
   label.gap { margin-top: 0.55rem; }
-  .row { display: flex; gap: 0.5rem; }
+  .row { display: flex; gap: 0.5rem; margin-top: 0.55rem; }
   .row > div { flex: 1; min-width: 0; }
+  .row > div.narrow { flex: none; }
+  #lane { width: auto; }
+  #lane, #swimmer { height: 2.25rem; }
   select {
     width: 100%;
     font: inherit;
@@ -173,9 +176,11 @@
 <body>
 <main>
   <h1>Swim Timer</h1>
+  <input id="info" type="text" maxlength="1024" autocomplete="off" placeholder="Description" aria-label="Description">
+  <div id="infoCount">0 / 1024</div>
   <div class="row">
     <div>
-      <label for="race">Race</label>
+      <label for="race">Meet</label>
       <select id="race">
         <option value="" selected disabled>Select…</option>
         <option value="Dual">Dual</option>
@@ -201,23 +206,26 @@
       </select>
     </div>
   </div>
-  <label for="info" class="gap">Info</label>
-  <input id="info" type="text" maxlength="1024" autocomplete="off">
-  <div id="infoCount">0 / 1024</div>
-  <label for="lane" class="gap">Lane</label>
-  <select id="lane">
-    <option value="" selected disabled>Select…</option>
-    <option value="1">1</option>
-    <option value="2">2</option>
-    <option value="3">3</option>
-    <option value="4">4</option>
-    <option value="5">5</option>
-    <option value="6">6</option>
-    <option value="7">7</option>
-    <option value="8">8</option>
-  </select>
-  <label for="swimmer" class="gap">Swimmer Name</label>
-  <input id="swimmer" type="text" maxlength="50" autocomplete="off" autocapitalize="words" spellcheck="false">
+  <div class="row">
+    <div class="narrow">
+    <label for="lane">Lane</label>
+    <select id="lane">
+      <option value="" selected disabled>–</option>
+      <option value="1">1</option>
+      <option value="2">2</option>
+      <option value="3">3</option>
+      <option value="4">4</option>
+      <option value="5">5</option>
+      <option value="6">6</option>
+      <option value="7">7</option>
+      <option value="8">8</option>
+    </select>
+    </div>
+    <div>
+    <label for="swimmer">Swimmer Name</label>
+    <input id="swimmer" type="text" maxlength="50" autocomplete="off" autocapitalize="words" spellcheck="false">
+    </div>
+  </div>
   <div id="time" role="timer" aria-label="Time passed">00:00.0</div>
   <div class="buttons">
     <button id="start" class="primary" type="button">Start</button>
@@ -264,6 +272,9 @@
   const select = document.getElementById('choice');
   const infoEl = document.getElementById('info');
   const infoCount = document.getElementById('infoCount');
+  // The word "Description" shows in the empty box and goes blank as soon as it is focused.
+  infoEl.addEventListener('focus', () => { infoEl.placeholder = ''; });
+  infoEl.addEventListener('blur', () => { infoEl.placeholder = 'Description'; });
   infoEl.addEventListener('input', () => {
     infoCount.textContent = infoEl.value.length + ' / 1024';
   });
@@ -369,7 +380,7 @@
   function showRecord(record, link) {
     paneTitle.textContent = record.name;
     paneMeta.textContent = record.meta;
-    paneInfo.textContent = record.info ? 'Info: ' + record.info : '';
+    paneInfo.textContent = record.info ? 'Description: ' + record.info : '';
     paneInfo.hidden = !record.info;
     paneBody.innerHTML = '';
     record.rows.forEach(cols => {
@@ -433,7 +444,7 @@
   saveBtn.addEventListener('click', async () => {
     const swimmerName = swimmerEl.value.trim().replace(/\s+/g, ' ');
     if (!raceSelect.value || !/\p{L}/u.test(swimmerName) || !laneSelect.value || !select.value) {
-      saveMsg.textContent = 'Select a race, enter a swimmer name, and select a lane and an event before saving.';
+      saveMsg.textContent = 'Select a meet, enter a swimmer name, and select a lane and an event before saving.';
       return;
     }
     if (splitTotals.length === 0) {
@@ -454,12 +465,12 @@
 
     const infoText = infoEl.value.trim();
     const rows = [
-      'Race,' + raceSelect.value,
+      'Meet,' + raceSelect.value,
       'Swimmer,' + swimmerName,
       'Event,' + select.value,
       'Lane,' + laneSelect.value,
       'Date,' + dateIso,
-      'Info,' + (infoText ? '"' + infoText.replace(/\r\n?/g, '\n').replace(/"/g, '""') + '"' : ''),
+      'Description,' + (infoText ? '"' + infoText.replace(/\r\n?/g, '\n').replace(/"/g, '""') + '"' : ''),
       '',
       'Split,Split time,Total time'
     ];
@@ -494,7 +505,7 @@
 
     const record = {
       name,
-      meta: 'Race: ' + raceSelect.value + ' | Swimmer: ' + swimmerName + ' | Event: ' + select.value + ' | Lane: ' + laneSelect.value + ' | Date: ' + dateIso,
+      meta: 'Meet: ' + raceSelect.value + ' | Swimmer: ' + swimmerName + ' | Event: ' + select.value + ' | Lane: ' + laneSelect.value + ' | Date: ' + dateIso,
       info: infoText,
       rows: splitTotals.map((t, i) => [i + 1, format(t - (i === 0 ? 0 : splitTotals[i - 1])), format(t)]),
       url: URL.createObjectURL(new Blob([text], { type: 'text/csv' }))
@@ -591,7 +602,7 @@
     let info = '';
     const meta = [];
     rows.slice(0, h).forEach(r => {
-      if (/^info$/i.test(r[0])) info = r.slice(1).join(',');
+      if (/^(info|description)$/i.test(r[0])) info = r.slice(1).join(',');
       else meta.push(r[0] + ': ' + r.slice(1).join(','));
     });
     return { meta: meta.join(' | '), info, rows: rows.slice(h + 1) };
