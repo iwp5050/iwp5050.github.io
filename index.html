@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Plan picker</title>
+<title>Swim Timer</title>
 <style>
   :root {
     --bg: #f6f7f9;
@@ -56,7 +56,6 @@
     border-radius: 8px;
   }
   select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  #result { margin: 1.25rem 0 0; font-size: 1rem; min-height: 1.5em; }
   #time {
     margin: 1.5rem 0 1rem;
     font-size: 2.5rem;
@@ -136,6 +135,29 @@
   }
   #connect input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   #tokenMsg { margin: 0.6rem 0 0; color: var(--muted); min-height: 1.2em; }
+  textarea#info {
+    width: 100%;
+    font: inherit;
+    padding: 0.6rem 0.7rem;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    resize: vertical;
+  }
+  input#swimmer {
+    width: 100%;
+    font: inherit;
+    padding: 0.6rem 0.7rem;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  input#swimmer:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  textarea#info:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #infoCount { margin-top: 0.25rem; font-size: 0.8rem; color: var(--muted); text-align: right; }
+  #paneInfo { margin: 0 0 0.6rem; font-size: 0.9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
   #saved-section { margin-top: 1.5rem; }
   #saved-section h2 { font-size: 1rem; margin: 0 0 0.5rem; }
   #saved { list-style: none; margin: 0; padding: 0; }
@@ -148,8 +170,18 @@
 </head>
 <body>
 <main>
-  <h1>Choose an option</h1>
-  <label for="lane">Lane</label>
+  <h1>Swim Timer</h1>
+  <label for="race">Race</label>
+  <select id="race">
+    <option value="" selected disabled>Select…</option>
+    <option value="Dual">Dual</option>
+    <option value="Prelim">Prelim</option>
+    <option value="Final">Final</option>
+  </select>
+  <label for="info" class="gap">Info</label>
+  <textarea id="info" rows="3" maxlength="1024"></textarea>
+  <div id="infoCount">0 / 1024</div>
+  <label for="lane" class="gap">Lane</label>
   <select id="lane">
     <option value="" selected disabled>Select…</option>
     <option value="1">1</option>
@@ -161,6 +193,8 @@
     <option value="7">7</option>
     <option value="8">8</option>
   </select>
+  <label for="swimmer" class="gap">Swimmer Name</label>
+  <input id="swimmer" type="text" maxlength="50" autocomplete="off" autocapitalize="words" spellcheck="false">
   <label for="choice" class="gap">Event</label>
   <select id="choice">
     <option value="" selected disabled>Select…</option>
@@ -176,7 +210,6 @@
     <option value="100 breast">100 breast</option>
     <option value="400 FR">400 FR</option>
   </select>
-  <p id="result" aria-live="polite">Nothing selected yet.</p>
   <div id="time" role="timer" aria-label="Time passed">00:00.0</div>
   <div class="buttons">
     <button id="start" class="primary" type="button">Start</button>
@@ -191,6 +224,7 @@
       <button id="paneClose" type="button" aria-label="Close results">×</button>
     </div>
     <p id="paneMeta"></p>
+    <p id="paneInfo" hidden></p>
     <table id="paneTable">
       <thead><tr><th>Split</th><th>Split time</th><th>Total</th></tr></thead>
       <tbody></tbody>
@@ -220,16 +254,26 @@
 </main>
 <script>
   const select = document.getElementById('choice');
-  const result = document.getElementById('result');
+  const infoEl = document.getElementById('info');
+  const infoCount = document.getElementById('infoCount');
+  infoEl.addEventListener('input', () => {
+    infoCount.textContent = infoEl.value.length + ' / 1024';
+  });
+
+  const raceSelect = document.getElementById('race');
+  const swimmerEl = document.getElementById('swimmer');
   const laneSelect = document.getElementById('lane');
-  function showSelection() {
-    const parts = [];
-    if (laneSelect.value) parts.push('Lane: ' + laneSelect.value);
-    if (select.value) parts.push('Event: ' + select.value);
-    result.textContent = parts.length ? parts.join(' | ') : 'Nothing selected yet.';
-  }
-  select.addEventListener('change', showSelection);
-  laneSelect.addEventListener('change', showSelection);
+  // Swimmer name: letters, spaces, hyphens and apostrophes only (50 characters max, set on the input).
+  swimmerEl.addEventListener('input', (e) => {
+    if (!e.isComposing) {
+      const cleaned = swimmerEl.value.replace(/[^\p{L} '\u2019-]/gu, '');
+      if (cleaned !== swimmerEl.value) {
+        const pos = Math.max(0, swimmerEl.selectionStart - (swimmerEl.value.length - cleaned.length));
+        swimmerEl.value = cleaned;
+        swimmerEl.setSelectionRange(pos, pos);
+      }
+    }
+  });
 
   const timeEl = document.getElementById('time');
   const startBtn = document.getElementById('start');
@@ -310,12 +354,15 @@
   const pane = document.getElementById('pane');
   const paneTitle = document.getElementById('paneTitle');
   const paneMeta = document.getElementById('paneMeta');
+  const paneInfo = document.getElementById('paneInfo');
   const paneBody = document.querySelector('#paneTable tbody');
   const paneDownload = document.getElementById('paneDownload');
 
   function showRecord(record, link) {
     paneTitle.textContent = record.name;
     paneMeta.textContent = record.meta;
+    paneInfo.textContent = record.info ? 'Info: ' + record.info : '';
+    paneInfo.hidden = !record.info;
     paneBody.innerHTML = '';
     record.rows.forEach(cols => {
       const tr = document.createElement('tr');
@@ -376,8 +423,9 @@
   }
 
   saveBtn.addEventListener('click', async () => {
-    if (!laneSelect.value || !select.value) {
-      saveMsg.textContent = 'Select a lane and an event before saving.';
+    const swimmerName = swimmerEl.value.trim().replace(/\s+/g, ' ');
+    if (!raceSelect.value || !/\p{L}/u.test(swimmerName) || !laneSelect.value || !select.value) {
+      saveMsg.textContent = 'Select a race, enter a swimmer name, and select a lane and an event before saving.';
       return;
     }
     if (splitTotals.length === 0) {
@@ -386,16 +434,24 @@
     }
     const d = new Date();
     const dateIso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-    const base = dateIso.replace(/-/g, '') + '_' + clean(select.value) + '_' + laneSelect.value;
+    // Final time = total at the last split. A colon is not allowed in file names on Windows, so min-sec.tenth.
+    const finalTime = format(splitTotals[splitTotals.length - 1]).replace(':', '-');
+    const swimmerPart = swimmerName.replace(/['\u2019]/g, '').replace(/\s+/g, '-');
+    const base = dateIso.replace(/-/g, '') + '_' + raceSelect.value + '_' + clean(select.value) + '_' + laneSelect.value +
+      '_' + swimmerPart + '_' + finalTime;
     const taken = Array.from(savedList.querySelectorAll('a')).map(a => a.textContent);
     let n = 1;
     while (taken.includes(n === 1 ? base : base + '-' + n)) n++;
     let name = n === 1 ? base : base + '-' + n;
 
+    const infoText = infoEl.value.trim();
     const rows = [
+      'Race,' + raceSelect.value,
+      'Swimmer,' + swimmerName,
       'Event,' + select.value,
       'Lane,' + laneSelect.value,
       'Date,' + dateIso,
+      'Info,' + (infoText ? '"' + infoText.replace(/\r\n?/g, '\n').replace(/"/g, '""') + '"' : ''),
       '',
       'Split,Split time,Total time'
     ];
@@ -430,7 +486,8 @@
 
     const record = {
       name,
-      meta: 'Event: ' + select.value + ' | Lane: ' + laneSelect.value + ' | Date: ' + dateIso,
+      meta: 'Race: ' + raceSelect.value + ' | Swimmer: ' + swimmerName + ' | Event: ' + select.value + ' | Lane: ' + laneSelect.value + ' | Date: ' + dateIso,
+      info: infoText,
       rows: splitTotals.map((t, i) => [i + 1, format(t - (i === 0 ? 0 : splitTotals[i - 1])), format(t)]),
       url: URL.createObjectURL(new Blob([text], { type: 'text/csv' }))
     };
@@ -498,14 +555,38 @@
     return { owner: m[1], name };
   }
 
+  // Reads CSV text, including quoted fields that contain commas, quotes or line breaks.
+  function parseCsvRows(text) {
+    const rows = [];
+    let row = [], field = '', quoted = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (quoted) {
+        if (c === '"') {
+          if (text[i + 1] === '"') { field += '"'; i++; } else quoted = false;
+        } else field += c;
+      } else if (c === '"') quoted = true;
+      else if (c === ',') { row.push(field); field = ''; }
+      else if (c === '\n' || c === '\r') {
+        if (c === '\r' && text[i + 1] === '\n') i++;
+        row.push(field); rows.push(row); row = []; field = '';
+      } else field += c;
+    }
+    if (field !== '' || row.length) { row.push(field); rows.push(row); }
+    return rows.filter(r => r.some(f => f !== ''));
+  }
+
   function parseCsv(text) {
-    const lines = text.replace(/\r/g, '').split('\n');
-    while (lines.length && lines[lines.length - 1] === '') lines.pop();
-    const h = lines.findIndex(l => /^split,/i.test(l));
-    if (h < 0) return { meta: '', rows: lines.map(l => l.split(',')) };
-    const meta = lines.slice(0, h).filter(Boolean).map(l => l.replace(',', ': ')).join(' | ');
-    const rows = lines.slice(h + 1).filter(Boolean).map(l => l.split(','));
-    return { meta, rows };
+    const rows = parseCsvRows(text);
+    const h = rows.findIndex(r => /^split$/i.test(r[0]));
+    if (h < 0) return { meta: '', info: '', rows };
+    let info = '';
+    const meta = [];
+    rows.slice(0, h).forEach(r => {
+      if (/^info$/i.test(r[0])) info = r.slice(1).join(',');
+      else meta.push(r[0] + ': ' + r.slice(1).join(','));
+    });
+    return { meta: meta.join(' | '), info, rows: rows.slice(h + 1) };
   }
 
   async function openRepoFile(path, link) {
@@ -525,6 +606,7 @@
       showRecord({
         name: path.replace(/\.csv$/i, ''),
         meta: parsed.meta,
+        info: parsed.info,
         rows: parsed.rows,
         url: URL.createObjectURL(new Blob([text], { type: 'text/csv' }))
       }, link);
@@ -554,8 +636,11 @@
       const paths = (data.tree || [])
         .filter(f => f.type === 'blob' && /\.csv$/i.test(f.path))
         .map(f => f.path)
-        .sort()
-        .reverse();
+        .sort((x, y) => {
+          const dx = (x.match(/(?:^|[/_])(\d{8})_/) || [])[1] || '';
+          const dy = (y.match(/(?:^|[/_])(\d{8})_/) || [])[1] || '';
+          return dy.localeCompare(dx) || x.localeCompare(y);
+        });
       const repoNames = paths.map(x => x.replace(/\.csv$/i, ''));
       savedList.querySelectorAll('li.session').forEach(li => {
         if (repoNames.includes(li.textContent)) li.remove();
