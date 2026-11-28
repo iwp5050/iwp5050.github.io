@@ -94,6 +94,33 @@
     font-size: 1.1rem;
     color: var(--muted);
   }
+  #pane {
+    margin-top: 1rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .pane-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+  #pane h2 { font-size: 1rem; margin: 0; word-break: break-all; }
+  #paneClose {
+    flex: none;
+    width: 1.75rem;
+    height: 1.75rem;
+    padding: 0;
+    line-height: 1;
+    font-size: 1.1rem;
+    color: var(--muted);
+  }
+  #paneMeta { margin: 0.4rem 0 0.6rem; font-size: 0.9rem; color: var(--muted); }
+  #paneTable { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  #paneTable th, #paneTable td { text-align: left; padding: 0.3rem 0; border-top: 1px solid var(--border); }
+  #paneTable th { color: var(--muted); font-weight: 500; font-size: 0.85rem; }
+  #paneDownload { display: inline-block; margin-top: 0.6rem; font-size: 0.9rem; color: var(--accent); }
+  #saved a[aria-current="true"] { font-weight: 600; }
+  #refresh { flex: none; padding: 0.3rem 0.7rem; font-size: 0.85rem; }
+  .saved-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; }
+  .saved-head h2 { margin: 0; }
+  #repoMsg { margin: 0 0 0.5rem; font-size: 0.85rem; color: var(--muted); }
   #saved-section { margin-top: 1.5rem; }
   #saved-section h2 { font-size: 1rem; margin: 0 0 0.5rem; }
   #saved { list-style: none; margin: 0; padding: 0; }
@@ -143,9 +170,25 @@
     <button id="reset" type="button">Reset</button>
   </div>
   <p id="saveMsg" aria-live="polite"></p>
+  <section id="pane" aria-label="Saved split results" hidden>
+    <div class="pane-head">
+      <h2 id="paneTitle"></h2>
+      <button id="paneClose" type="button" aria-label="Close results">×</button>
+    </div>
+    <p id="paneMeta"></p>
+    <table id="paneTable">
+      <thead><tr><th>Split</th><th>Split time</th><th>Total</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <a id="paneDownload">Download CSV</a>
+  </section>
   <ol id="splits" aria-label="Splits"></ol>
   <section id="saved-section" hidden>
-    <h2>Saved splits</h2>
+    <div class="saved-head">
+      <h2>Saved splits</h2>
+      <button id="refresh" type="button">Refresh list</button>
+    </div>
+    <p id="repoMsg" aria-live="polite"></p>
     <ul id="saved"></ul>
   </section>
 </main>
@@ -238,6 +281,37 @@
 
   function clean(text) { return text.replace(/[^A-Za-z0-9]+/g, '-'); }
 
+  const pane = document.getElementById('pane');
+  const paneTitle = document.getElementById('paneTitle');
+  const paneMeta = document.getElementById('paneMeta');
+  const paneBody = document.querySelector('#paneTable tbody');
+  const paneDownload = document.getElementById('paneDownload');
+
+  function showRecord(record, link) {
+    paneTitle.textContent = record.name;
+    paneMeta.textContent = record.meta;
+    paneBody.innerHTML = '';
+    record.rows.forEach(cols => {
+      const tr = document.createElement('tr');
+      cols.forEach(c => {
+        const td = document.createElement('td');
+        td.textContent = c;
+        tr.append(td);
+      });
+      paneBody.append(tr);
+    });
+    paneDownload.href = record.url;
+    paneDownload.download = record.name + '.csv';
+    savedList.querySelectorAll('a').forEach(x => x.removeAttribute('aria-current'));
+    link.setAttribute('aria-current', 'true');
+    pane.hidden = false;
+  }
+
+  document.getElementById('paneClose').addEventListener('click', () => {
+    pane.hidden = true;
+    savedList.querySelectorAll('a').forEach(x => x.removeAttribute('aria-current'));
+  });
+
   saveBtn.addEventListener('click', () => {
     if (!laneSelect.value || !select.value) {
       saveMsg.textContent = 'Select a lane and an event before saving.';
@@ -272,16 +346,117 @@
     });
     const blob = new Blob([rows.join('\n') + '\n'], { type: 'text/csv' });
 
+    const record = {
+      name,
+      meta: 'Event: ' + select.value + ' | Lane: ' + laneSelect.value + ' | Date: ' +
+        d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'),
+      rows: splitTotals.map((t, i) => [i + 1, format(t - (i === 0 ? 0 : splitTotals[i - 1])), format(t)]),
+      url: URL.createObjectURL(blob)
+    };
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = name + '.csv';
+    a.href = '#';
     a.textContent = name;
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      showRecord(record, a);
+    });
     const li = document.createElement('li');
     li.append(a);
     savedList.append(li);
     savedSection.hidden = false;
     saveMsg.textContent = 'Saved ' + name + '.';
   });
+
+  // ---- Find saved .csv files in the GitHub repo ----
+  // On GitHub Pages the owner and repo are detected from the address.
+  // Set them here only if you use a custom domain or host somewhere else.
+  const REPO = { owner: '', name: '' };
+
+  const repoMsg = document.getElementById('repoMsg');
+  const refreshBtn = document.getElementById('refresh');
+
+  function repoInfo() {
+    if (REPO.owner && REPO.name) return REPO;
+    const m = location.hostname.match(/^([^.]+)\.github\.io$/);
+    if (!m) return null;
+    const seg = location.pathname.split('/').filter(Boolean)[0];
+    const name = seg && !/\.html?$/i.test(seg) ? seg : location.hostname;
+    return { owner: m[1], name };
+  }
+
+  function parseCsv(text) {
+    const lines = text.replace(/\r/g, '').split('\n');
+    while (lines.length && lines[lines.length - 1] === '') lines.pop();
+    const h = lines.findIndex(l => /^split,/i.test(l));
+    if (h < 0) return { meta: '', rows: lines.map(l => l.split(',')) };
+    const meta = lines.slice(0, h).filter(Boolean).map(l => l.replace(',', ': ')).join(' | ');
+    const rows = lines.slice(h + 1).filter(Boolean).map(l => l.split(','));
+    return { meta, rows };
+  }
+
+  async function openRepoFile(path, link) {
+    const url = new URL(encodeURI(path), document.baseURI).href;
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const parsed = parseCsv(await res.text());
+      showRecord({
+        name: path.replace(/\.csv$/i, ''),
+        meta: parsed.meta,
+        rows: parsed.rows,
+        url
+      }, link);
+    } catch (err) {
+      repoMsg.textContent = 'Could not open ' + path + ' (' + err.message + ').';
+      savedSection.hidden = false;
+    }
+  }
+
+  async function loadRepoCsvs() {
+    savedList.querySelectorAll('li.repo').forEach(li => li.remove());
+    const info = repoInfo();
+    if (!info) {
+      repoMsg.textContent = 'Saved files in the repo are listed once the page is published on GitHub Pages.';
+      savedSection.hidden = false;
+      return;
+    }
+    repoMsg.textContent = 'Looking for .csv files in ' + info.owner + '/' + info.name + '\u2026';
+    savedSection.hidden = false;
+    try {
+      const res = await fetch('https://api.github.com/repos/' + encodeURIComponent(info.owner) +
+        '/' + encodeURIComponent(info.name) + '/git/trees/HEAD?recursive=1');
+      if (res.status === 403) throw new Error('GitHub rate limit reached, try again later');
+      if (res.status === 404) throw new Error('repo not found or not public');
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      const paths = (data.tree || [])
+        .filter(f => f.type === 'blob' && /\.csv$/i.test(f.path))
+        .map(f => f.path)
+        .sort()
+        .reverse();
+      paths.forEach(path => {
+        const li = document.createElement('li');
+        li.className = 'repo';
+        const a = document.createElement('a');
+        a.href = '#';
+        a.textContent = path.replace(/\.csv$/i, '');
+        a.addEventListener('click', (e) => {
+          e.preventDefault();
+          openRepoFile(path, a);
+        });
+        li.append(a);
+        savedList.append(li);
+      });
+      repoMsg.textContent = paths.length
+        ? ''
+        : 'No .csv files in the repo yet. Download a saved split and upload it to the repo.';
+    } catch (err) {
+      repoMsg.textContent = 'Could not list repo files: ' + err.message + '.';
+    }
+  }
+
+  refreshBtn.addEventListener('click', loadRepoCsvs);
+  loadRepoCsvs();
 
   resetBtn.addEventListener('click', () => {
     clearInterval(timer);
