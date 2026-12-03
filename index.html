@@ -231,6 +231,7 @@
     <button id="start" class="primary" type="button">Start</button>
     <button id="split" type="button" disabled>Split</button>
     <button id="save" type="button">Save</button>
+    <button id="email" type="button">Email</button>
     <button id="reset" type="button">Reset</button>
   </div>
   <p id="saveMsg" aria-live="polite"></p>
@@ -523,6 +524,39 @@
     savedList.append(li);
     savedSection.hidden = false;
     saveMsg.textContent = message;
+  });
+
+  // ---- Email the splits (opens the person's email app with the message filled in) ----
+  const EMAIL_TO = 'elliott.drury@gmail.com';
+
+  document.getElementById('email').addEventListener('click', () => {
+    if (splitTotals.length === 0) {
+      saveMsg.textContent = 'Record at least one split before emailing.';
+      return;
+    }
+    const d = new Date();
+    const dateIso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    const swimmerName = swimmerEl.value.trim().replace(/\s+/g, ' ');
+    const lines = [];
+    const add = (label, value) => { if (value) lines.push(label + ': ' + value); };
+    add('Meet', raceSelect.value);
+    add('Swimmer', swimmerName);
+    add('Event', select.value);
+    add('Lane', laneSelect.value);
+    add('Date', dateIso);
+    add('Description', infoEl.value.trim());
+    lines.push('', 'Splits:');
+    splitTotals.forEach((t, i) => {
+      const prev = i === 0 ? 0 : splitTotals[i - 1];
+      lines.push('Split ' + (i + 1) + ': ' + format(t - prev) + '  (total ' + format(t) + ')');
+    });
+    lines.push('', 'Final time: ' + format(splitTotals[splitTotals.length - 1]));
+    const subject = ['Swim Timer', raceSelect.value, select.value,
+      laneSelect.value && 'Lane ' + laneSelect.value, swimmerName, dateIso].filter(Boolean).join(' - ');
+    const href = 'mailto:' + EMAIL_TO + '?subject=' + encodeURIComponent(subject) +
+      '&body=' + encodeURIComponent(lines.join('\r\n'));
+    saveMsg.textContent = 'Opening your email app\u2026';
+    window.location.href = href;
   });
 
   // ---- Repo connection (token) ----
