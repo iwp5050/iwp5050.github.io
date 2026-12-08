@@ -98,48 +98,6 @@
     font-size: 1.1rem;
     color: var(--muted);
   }
-  #pane {
-    margin-top: 1rem;
-    padding: 0.75rem 1rem;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-  }
-  .pane-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
-  #pane h2 { font-size: 1rem; margin: 0; word-break: break-all; }
-  #paneClose {
-    flex: none;
-    width: 1.75rem;
-    height: 1.75rem;
-    padding: 0;
-    line-height: 1;
-    font-size: 1.1rem;
-    color: var(--muted);
-  }
-  #paneMeta { margin: 0.4rem 0 0.6rem; font-size: 0.9rem; color: var(--muted); }
-  #paneTable { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-  #paneTable th, #paneTable td { text-align: left; padding: 0.3rem 0; border-top: 1px solid var(--border); }
-  #paneTable th { color: var(--muted); font-weight: 500; font-size: 0.85rem; }
-  #paneDownload { display: inline-block; margin-top: 0.6rem; font-size: 0.9rem; color: var(--accent); }
-  #saved a[aria-current="true"] { font-weight: 600; }
-  #refresh { flex: none; padding: 0.3rem 0.7rem; font-size: 0.85rem; }
-  .saved-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; }
-  .saved-head h2 { margin: 0; }
-  #repoMsg { margin: 0 0 0.5rem; font-size: 0.85rem; color: var(--muted); }
-  #connect { margin-top: 1rem; font-size: 0.9rem; }
-  #connect summary { cursor: pointer; color: var(--muted); }
-  #connect .help { color: var(--muted); font-size: 0.85rem; margin: 0.6rem 0; }
-  #connect input {
-    width: 100%;
-    font: inherit;
-    padding: 0.5rem 0.7rem;
-    margin-bottom: 0.6rem;
-    color: var(--text);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-  }
-  #connect input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  #tokenMsg { margin: 0.6rem 0 0; color: var(--muted); min-height: 1.2em; }
   input#info {
     width: 100%;
     font: inherit;
@@ -161,12 +119,6 @@
   input#swimmer:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   input#info:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   #infoCount { margin-top: 0.1rem; font-size: 0.8rem; color: var(--muted); text-align: right; }
-  #paneInfo { margin: 0 0 0.6rem; font-size: 0.9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
-  #saved-section { margin-top: 1rem; }
-  #saved-section h2 { font-size: 1rem; margin: 0 0 0.5rem; }
-  #saved { list-style: none; margin: 0; padding: 0; }
-  #saved li { padding: 0.25rem 0; }
-  #saved a { color: var(--accent); }
   #saveMsg { margin: 0.4rem 0 0; font-size: 0.9rem; color: var(--muted); }
   #saveMsg:empty { display: none; }
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
@@ -230,44 +182,11 @@
   <div class="buttons">
     <button id="start" class="primary" type="button">Start</button>
     <button id="split" type="button" disabled>Split</button>
-    <button id="save" type="button">Save</button>
     <button id="email" type="button">Email</button>
     <button id="reset" type="button">Reset</button>
   </div>
   <p id="saveMsg" aria-live="polite"></p>
-  <section id="pane" aria-label="Saved split results" hidden>
-    <div class="pane-head">
-      <h2 id="paneTitle"></h2>
-      <button id="paneClose" type="button" aria-label="Close results">×</button>
-    </div>
-    <p id="paneMeta"></p>
-    <p id="paneInfo" hidden></p>
-    <table id="paneTable">
-      <thead><tr><th>Split</th><th>Split time</th><th>Total</th></tr></thead>
-      <tbody></tbody>
-    </table>
-    <a id="paneDownload">Download CSV</a>
-  </section>
   <ol id="splits" aria-label="Splits"></ol>
-  <section id="saved-section" hidden>
-    <div class="saved-head">
-      <h2>Saved splits</h2>
-      <button id="refresh" type="button">Refresh list</button>
-    </div>
-    <p id="repoMsg" aria-live="polite"></p>
-    <ul id="saved"></ul>
-  </section>
-  <details id="connect">
-    <summary>Repo connection</summary>
-    <p class="help">To save splits straight into your GitHub repo, create a fine-grained personal access token limited to this one repo with Contents set to Read and write, then paste it here. It is kept only in this browser.</p>
-    <label for="token">GitHub token</label>
-    <input id="token" type="password" autocomplete="off" spellcheck="false">
-    <div class="buttons">
-      <button id="tokenSave" type="button">Save token</button>
-      <button id="tokenClear" type="button">Clear token</button>
-    </div>
-    <p id="tokenMsg" aria-live="polite"></p>
-  </details>
 </main>
 <script>
   const select = document.getElementById('choice');
@@ -329,6 +248,11 @@
       render(elapsed);
       startBtn.textContent = 'Start';
       splitBtn.disabled = true;
+      // Stopping records the final split, unless a split was already taken at this exact time.
+      if (splitTotals.length === 0 || elapsed > splitTotals[splitTotals.length - 1]) {
+        splitTotals.push(elapsed);
+        renderSplits();
+      }
     }
   });
 
@@ -364,167 +288,7 @@
     renderSplits();
   });
 
-  const saveBtn = document.getElementById('save');
   const saveMsg = document.getElementById('saveMsg');
-  const savedSection = document.getElementById('saved-section');
-  const savedList = document.getElementById('saved');
-
-  function clean(text) { return text.replace(/[^A-Za-z0-9]+/g, '-'); }
-
-  const pane = document.getElementById('pane');
-  const paneTitle = document.getElementById('paneTitle');
-  const paneMeta = document.getElementById('paneMeta');
-  const paneInfo = document.getElementById('paneInfo');
-  const paneBody = document.querySelector('#paneTable tbody');
-  const paneDownload = document.getElementById('paneDownload');
-
-  function showRecord(record, link) {
-    paneTitle.textContent = record.name;
-    paneMeta.textContent = record.meta;
-    paneInfo.textContent = record.info ? 'Description: ' + record.info : '';
-    paneInfo.hidden = !record.info;
-    paneBody.innerHTML = '';
-    record.rows.forEach(cols => {
-      const tr = document.createElement('tr');
-      cols.forEach(c => {
-        const td = document.createElement('td');
-        td.textContent = c;
-        tr.append(td);
-      });
-      paneBody.append(tr);
-    });
-    paneDownload.href = record.url;
-    paneDownload.download = record.name + '.csv';
-    savedList.querySelectorAll('a').forEach(x => x.removeAttribute('aria-current'));
-    link.setAttribute('aria-current', 'true');
-    pane.hidden = false;
-  }
-
-  document.getElementById('paneClose').addEventListener('click', () => {
-    pane.hidden = true;
-    savedList.querySelectorAll('a').forEach(x => x.removeAttribute('aria-current'));
-  });
-
-  const SAVE_FOLDER = '';   // repo folder for saved files; '' means the top level
-  const TOKEN_KEY = 'swimtimer_token';
-
-  function getToken() {
-    try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; }
-  }
-  function setToken(t) {
-    try {
-      if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY);
-    } catch (e) { /* storage unavailable */ }
-  }
-
-  // Commits the CSV to the repo. Tries base, base-2, base-3... if a name is already taken.
-  async function commitCsv(info, token, base, startN, text) {
-    const content = btoa(unescape(encodeURIComponent(text)));
-    for (let n = startN; n < startN + 10; n++) {
-      const candidate = n === 1 ? base : base + '-' + n;
-      const path = (SAVE_FOLDER ? SAVE_FOLDER + '/' : '') + candidate + '.csv';
-      const res = await fetch('https://api.github.com/repos/' + encodeURIComponent(info.owner) +
-        '/' + encodeURIComponent(info.name) + '/contents/' + path.split('/').map(encodeURIComponent).join('/'), {
-        method: 'PUT',
-        headers: {
-          'Authorization': 'Bearer ' + token,
-          'Accept': 'application/vnd.github+json',
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ message: 'Add ' + candidate + '.csv', content })
-      });
-      if (res.status === 201 || res.status === 200) return candidate;
-      if (res.status === 422) continue;   // file already exists, try the next name
-      if (res.status === 401) throw new Error('GitHub rejected the token');
-      if (res.status === 403 || res.status === 404) throw new Error('the token cannot write to this repo');
-      throw new Error('HTTP ' + res.status);
-    }
-    throw new Error('could not find a free file name');
-  }
-
-  saveBtn.addEventListener('click', async () => {
-    const swimmerName = swimmerEl.value.trim().replace(/\s+/g, ' ');
-    if (!raceSelect.value || !/\p{L}/u.test(swimmerName) || !laneSelect.value || !select.value) {
-      saveMsg.textContent = 'Select a meet, enter a swimmer name, and select a lane and an event before saving.';
-      return;
-    }
-    if (splitTotals.length === 0) {
-      saveMsg.textContent = 'Record at least one split before saving.';
-      return;
-    }
-    const d = new Date();
-    const dateIso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-    // Final time = total at the last split. A colon is not allowed in file names on Windows, so min-sec.tenth.
-    const finalTime = format(splitTotals[splitTotals.length - 1]).replace(':', '-');
-    const swimmerPart = swimmerName.replace(/['\u2019]/g, '').replace(/\s+/g, '-');
-    const base = dateIso.replace(/-/g, '') + '_' + raceSelect.value + '_' + clean(select.value) + '_' + laneSelect.value +
-      '_' + swimmerPart + '_' + finalTime;
-    const taken = Array.from(savedList.querySelectorAll('a')).map(a => a.textContent);
-    let n = 1;
-    while (taken.includes(n === 1 ? base : base + '-' + n)) n++;
-    let name = n === 1 ? base : base + '-' + n;
-
-    const infoText = infoEl.value.trim();
-    const rows = [
-      'Meet,' + raceSelect.value,
-      'Swimmer,' + swimmerName,
-      'Event,' + select.value,
-      'Lane,' + laneSelect.value,
-      'Date,' + dateIso,
-      'Description,' + (infoText ? '"' + infoText.replace(/\r\n?/g, '\n').replace(/"/g, '""') + '"' : ''),
-      '',
-      'Split,Split time,Total time'
-    ];
-    splitTotals.forEach((t, i) => {
-      const prev = i === 0 ? 0 : splitTotals[i - 1];
-      rows.push((i + 1) + ',' + format(t - prev) + ',' + format(t));
-    });
-    const text = rows.join('\n') + '\n';
-
-    const token = getToken();
-    const info = repoInfo();
-    let message;
-    let inRepo = false;
-    if (token && info) {
-      saveBtn.disabled = true;
-      saveMsg.textContent = 'Saving to GitHub\u2026';
-      try {
-        name = await commitCsv(info, token, base, n, text);
-        inRepo = true;
-        message = 'Saved ' + name + '.csv to ' + info.owner + '/' + info.name +
-          '. It appears on the site in a minute or two.';
-      } catch (err) {
-        message = 'Could not save to GitHub: ' + err.message + '. Saved here only, use Download CSV to keep it.';
-      } finally {
-        saveBtn.disabled = false;
-      }
-    } else if (!info) {
-      message = 'Saved ' + name + ' here only. The repo was not detected, see Repo connection.';
-    } else {
-      message = 'Saved ' + name + ' here only. Add a GitHub token under Repo connection to save to the repo.';
-    }
-
-    const record = {
-      name,
-      meta: 'Meet: ' + raceSelect.value + ' | Swimmer: ' + swimmerName + ' | Event: ' + select.value + ' | Lane: ' + laneSelect.value + ' | Date: ' + dateIso,
-      info: infoText,
-      rows: splitTotals.map((t, i) => [i + 1, format(t - (i === 0 ? 0 : splitTotals[i - 1])), format(t)]),
-      url: URL.createObjectURL(new Blob([text], { type: 'text/csv' }))
-    };
-    const a = document.createElement('a');
-    a.href = '#';
-    a.textContent = name;
-    a.addEventListener('click', (e) => {
-      e.preventDefault();
-      showRecord(record, a);
-    });
-    const li = document.createElement('li');
-    li.className = 'session';
-    li.append(a);
-    savedList.append(li);
-    savedSection.hidden = false;
-    saveMsg.textContent = message;
-  });
 
   // ---- Email the splits (opens the person's email app with the message filled in) ----
   const EMAIL_TO = 'elliott.drury@gmail.com';
@@ -559,168 +323,6 @@
     window.location.href = href;
   });
 
-  // ---- Repo connection (token) ----
-  const tokenInput = document.getElementById('token');
-  const tokenMsg = document.getElementById('tokenMsg');
-  if (getToken()) tokenMsg.textContent = 'A token is saved in this browser.';
-
-  document.getElementById('tokenSave').addEventListener('click', async () => {
-    const t = tokenInput.value.trim();
-    const info = repoInfo();
-    if (!t) { tokenMsg.textContent = 'Paste a token first.'; return; }
-    if (!info) { tokenMsg.textContent = 'The repo was not detected. Set it in the REPO line of the script.'; return; }
-    tokenMsg.textContent = 'Checking the token\u2026';
-    try {
-      const res = await fetch('https://api.github.com/repos/' + encodeURIComponent(info.owner) +
-        '/' + encodeURIComponent(info.name), { headers: { 'Authorization': 'Bearer ' + t } });
-      if (res.status === 401) throw new Error('GitHub rejected the token');
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const data = await res.json();
-      if (!data.permissions || !data.permissions.push) throw new Error('the token cannot write to ' + info.owner + '/' + info.name);
-      setToken(t);
-      tokenInput.value = '';
-      tokenMsg.textContent = 'Token works. Saves now go to ' + info.owner + '/' + info.name + '.';
-    } catch (err) {
-      tokenMsg.textContent = 'Token not saved: ' + err.message + '.';
-    }
-  });
-
-  document.getElementById('tokenClear').addEventListener('click', () => {
-    setToken('');
-    tokenInput.value = '';
-    tokenMsg.textContent = 'Token removed from this browser.';
-  });
-
-  // ---- Find saved .csv files in the GitHub repo ----
-  // On GitHub Pages the owner and repo are detected from the address.
-  // Set them here only if you use a custom domain or host somewhere else.
-  const REPO = { owner: '', name: '' };
-
-  const repoMsg = document.getElementById('repoMsg');
-  const refreshBtn = document.getElementById('refresh');
-
-  function repoInfo() {
-    if (REPO.owner && REPO.name) return REPO;
-    const m = location.hostname.match(/^([^.]+)\.github\.io$/);
-    if (!m) return null;
-    const seg = location.pathname.split('/').filter(Boolean)[0];
-    const name = seg && !/\.html?$/i.test(seg) ? seg : location.hostname;
-    return { owner: m[1], name };
-  }
-
-  // Reads CSV text, including quoted fields that contain commas, quotes or line breaks.
-  function parseCsvRows(text) {
-    const rows = [];
-    let row = [], field = '', quoted = false;
-    for (let i = 0; i < text.length; i++) {
-      const c = text[i];
-      if (quoted) {
-        if (c === '"') {
-          if (text[i + 1] === '"') { field += '"'; i++; } else quoted = false;
-        } else field += c;
-      } else if (c === '"') quoted = true;
-      else if (c === ',') { row.push(field); field = ''; }
-      else if (c === '\n' || c === '\r') {
-        if (c === '\r' && text[i + 1] === '\n') i++;
-        row.push(field); rows.push(row); row = []; field = '';
-      } else field += c;
-    }
-    if (field !== '' || row.length) { row.push(field); rows.push(row); }
-    return rows.filter(r => r.some(f => f !== ''));
-  }
-
-  function parseCsv(text) {
-    const rows = parseCsvRows(text);
-    const h = rows.findIndex(r => /^split$/i.test(r[0]));
-    if (h < 0) return { meta: '', info: '', rows };
-    let info = '';
-    const meta = [];
-    rows.slice(0, h).forEach(r => {
-      if (/^(info|description)$/i.test(r[0])) info = r.slice(1).join(',');
-      else meta.push(r[0] + ': ' + r.slice(1).join(','));
-    });
-    return { meta: meta.join(' | '), info, rows: rows.slice(h + 1) };
-  }
-
-  async function openRepoFile(path, link) {
-    const url = new URL(encodeURI(path), document.baseURI).href;
-    try {
-      let res = await fetch(url);
-      if (!res.ok) {
-        // A file committed moments ago may not be published on the site yet, so ask the API.
-        const info = repoInfo();
-        res = await fetch('https://api.github.com/repos/' + encodeURIComponent(info.owner) + '/' +
-          encodeURIComponent(info.name) + '/contents/' + path.split('/').map(encodeURIComponent).join('/'),
-          { headers: { 'Accept': 'application/vnd.github.raw' } });
-      }
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const text = await res.text();
-      const parsed = parseCsv(text);
-      showRecord({
-        name: path.replace(/\.csv$/i, ''),
-        meta: parsed.meta,
-        info: parsed.info,
-        rows: parsed.rows,
-        url: URL.createObjectURL(new Blob([text], { type: 'text/csv' }))
-      }, link);
-    } catch (err) {
-      repoMsg.textContent = 'Could not open ' + path + ' (' + err.message + ').';
-      savedSection.hidden = false;
-    }
-  }
-
-  async function loadRepoCsvs() {
-    savedList.querySelectorAll('li.repo').forEach(li => li.remove());
-    const info = repoInfo();
-    if (!info) {
-      repoMsg.textContent = 'Saved files in the repo are listed once the page is published on GitHub Pages.';
-      savedSection.hidden = false;
-      return;
-    }
-    repoMsg.textContent = 'Looking for .csv files in ' + info.owner + '/' + info.name + '\u2026';
-    savedSection.hidden = false;
-    try {
-      const res = await fetch('https://api.github.com/repos/' + encodeURIComponent(info.owner) +
-        '/' + encodeURIComponent(info.name) + '/git/trees/HEAD?recursive=1');
-      if (res.status === 403) throw new Error('GitHub rate limit reached, try again later');
-      if (res.status === 404) throw new Error('repo not found or not public');
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const data = await res.json();
-      const paths = (data.tree || [])
-        .filter(f => f.type === 'blob' && /\.csv$/i.test(f.path))
-        .map(f => f.path)
-        .sort((x, y) => {
-          const dx = (x.match(/(?:^|[/_])(\d{8})_/) || [])[1] || '';
-          const dy = (y.match(/(?:^|[/_])(\d{8})_/) || [])[1] || '';
-          return dy.localeCompare(dx) || x.localeCompare(y);
-        });
-      const repoNames = paths.map(x => x.replace(/\.csv$/i, ''));
-      savedList.querySelectorAll('li.session').forEach(li => {
-        if (repoNames.includes(li.textContent)) li.remove();
-      });
-      paths.forEach(path => {
-        const li = document.createElement('li');
-        li.className = 'repo';
-        const a = document.createElement('a');
-        a.href = '#';
-        a.textContent = path.replace(/\.csv$/i, '');
-        a.addEventListener('click', (e) => {
-          e.preventDefault();
-          openRepoFile(path, a);
-        });
-        li.append(a);
-        savedList.append(li);
-      });
-      repoMsg.textContent = paths.length
-        ? ''
-        : 'No .csv files in the repo yet. Download a saved split and upload it to the repo.';
-    } catch (err) {
-      repoMsg.textContent = 'Could not list repo files: ' + err.message + '.';
-    }
-  }
-
-  refreshBtn.addEventListener('click', loadRepoCsvs);
-  loadRepoCsvs();
 
   resetBtn.addEventListener('click', () => {
     clearInterval(timer);
