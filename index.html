@@ -67,7 +67,8 @@
     font-variant-numeric: tabular-nums;
     text-align: center;
   }
-  .buttons { display: flex; gap: 0.5rem; }
+  .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+  #start, #split { height: 5.94rem; font-size: 1.75rem; } /* 2.5 x the normal button height, larger lettering */
   button {
     flex: 1;
     font: inherit;
